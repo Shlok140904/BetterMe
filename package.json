@@ -1,0 +1,57 @@
+{
+  "name": "betterme",
+  "version": "1.0.0",
+  "description": "BetterMe — Personal goals, cross-timezone daily planner, requests, progress & shared finance for Prachi & Shlok",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "electron:dev": "vite build && electron .",
+    "dist:exe": "vite build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^0.475.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.4.0",
+    "electron-builder": "^25.1.8",
+    "vite": "^6.1.0"
+  },
+  "build": {
+    "appId": "com.betterme.app",
+    "productName": "BetterMe",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "public/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "BetterMe.exe"
+    },
+    "portable": {
+      "artifactName": "BetterMe.exe"
+    }
+  }
+}
