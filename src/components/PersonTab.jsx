@@ -1522,15 +1522,26 @@ function CallRequestModal({
   onSubmit,
   onClose,
 }) {
+  const IST_TZ = 'Asia/Kolkata';
+  const UAE_TZ = 'Asia/Dubai';
+  const defaultIstDate =
+    partnerProfile?.timezone === IST_TZ
+      ? defaultDate
+      : convertTimeBetweenTimezones(defaultDate, '12:00', partnerProfile.timezone, IST_TZ).dateStr;
+
   const [callMode, setCallMode] = useState('urgent'); // 'urgent' | 'anytime' | 'scheduled'
-  const [date, setDate] = useState(defaultDate);
+  const [date, setDate] = useState(defaultIstDate);
   const [startTime, setStartTime] = useState('19:00');
   const [endTime, setEndTime] = useState('19:30');
   const [message, setMessage] = useState('');
 
-  const convertedForPartner =
+  const uaeStartConv =
     callMode === 'scheduled'
-      ? convertTimeBetweenTimezones(date, startTime, viewerProfile.timezone, partnerProfile.timezone)
+      ? convertTimeBetweenTimezones(date, startTime, IST_TZ, UAE_TZ)
+      : null;
+  const uaeEndConv =
+    callMode === 'scheduled'
+      ? convertTimeBetweenTimezones(date, endTime, IST_TZ, UAE_TZ)
       : null;
 
   const handleSend = (e) => {
@@ -1578,7 +1589,7 @@ function CallRequestModal({
               {[
                 { id: 'urgent', label: 'Urgent', sub: 'Call ASAP' },
                 { id: 'anytime', label: 'Anytime', sub: 'Flexible today' },
-                { id: 'scheduled', label: 'Pick Time', sub: 'Specific slot' },
+                { id: 'scheduled', label: 'Pick Time', sub: 'Select in IST' },
               ].map((opt) => (
                 <button
                   key={opt.id}
@@ -1603,22 +1614,40 @@ function CallRequestModal({
             {callMode === 'scheduled' && (
               <>
                 <div className="field-group" style={{ marginBottom: 0 }}>
-                  <label className="field-label">Date (Partner's Calendar — {partnerProfile.country})</label>
+                  <label className="field-label">Date (IST — India Time)</label>
                   <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
                 </div>
                 <div className="form-grid-2">
                   <div className="field-group" style={{ marginBottom: 0 }}>
-                    <label className="field-label">From Time ({partnerProfile.country} time)</label>
+                    <label className="field-label">From Time (IST)</label>
                     <input type="time" className="input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
                   </div>
                   <div className="field-group" style={{ marginBottom: 0 }}>
-                    <label className="field-label">To Time ({partnerProfile.country} time)</label>
+                    <label className="field-label">To Time (IST)</label>
                     <input type="time" className="input" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
                   </div>
                 </div>
-                {convertedForPartner && (
-                  <div style={{ fontSize: 12, color: '#475569', background: '#f8fafc', padding: 8, borderRadius: 8 }}>
-                    That slot is in {partnerProfile.city}, {partnerProfile.country} timezone ({formatUtcOffset(partnerProfile.timezone)}).
+                {uaeStartConv && uaeEndConv && (
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: '#1e3a8a',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      padding: 10,
+                      borderRadius: 10,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div>
+                      <strong>Prachi (IST):</strong> {formatFullDate(date)}, {formatTimeDisplay(startTime)} – {formatTimeDisplay(endTime)}
+                    </div>
+                    <div>
+                      <strong>Shlok (UAE):</strong>{' '}
+                      {uaeStartConv.dateStr === uaeEndConv.dateStr
+                        ? `${formatFullDate(uaeStartConv.dateStr)}, ${formatTimeDisplay(uaeStartConv.timeStr)} – ${formatTimeDisplay(uaeEndConv.timeStr)}`
+                        : `${formatFullDate(uaeStartConv.dateStr)} ${formatTimeDisplay(uaeStartConv.timeStr)} – ${formatFullDate(uaeEndConv.dateStr)} ${formatTimeDisplay(uaeEndConv.timeStr)}`}
+                    </div>
                   </div>
                 )}
               </>
@@ -1654,14 +1683,35 @@ function ActivityRequestModal({
   onSubmit,
   onClose,
 }) {
-  const defaultEndMin = Math.min(timeToMinutes(maxEnd), timeToMinutes(minStart) + 60);
+  const IST_TZ = 'Asia/Kolkata';
+  const UAE_TZ = 'Asia/Dubai';
+
+  // Convert the clicked free grey slot on partner's chart into IST so ALL requests use IST
+  const slotStartIst =
+    partnerProfile.timezone === IST_TZ
+      ? { dateStr: date, timeStr: minStart }
+      : convertTimeBetweenTimezones(date, minStart, partnerProfile.timezone, IST_TZ);
+  const slotEndIst =
+    partnerProfile.timezone === IST_TZ
+      ? { dateStr: date, timeStr: maxEnd }
+      : convertTimeBetweenTimezones(date, maxEnd, partnerProfile.timezone, IST_TZ);
+
+  const sameIstDay = slotStartIst.dateStr === slotEndIst.dateStr;
+  const defaultEndMin = sameIstDay
+    ? Math.min(timeToMinutes(slotEndIst.timeStr), timeToMinutes(slotStartIst.timeStr) + 60)
+    : Math.min(1439, timeToMinutes(slotStartIst.timeStr) + 60);
+
   const [title, setTitle] = useState('Activity Together');
-  const [startTime, setStartTime] = useState(minStart);
+  const [eventDate, setEventDate] = useState(slotStartIst.dateStr);
+  const [startTime, setStartTime] = useState(slotStartIst.timeStr);
   const [endTime, setEndTime] = useState(
     `${String(Math.floor(defaultEndMin / 60)).padStart(2, '0')}:${String(defaultEndMin % 60).padStart(2, '0')}`
   );
   const [comments, setComments] = useState('');
   const [err, setErr] = useState('');
+
+  const uaeStartConv = convertTimeBetweenTimezones(eventDate, startTime, IST_TZ, UAE_TZ);
+  const uaeEndConv = convertTimeBetweenTimezones(eventDate, endTime, IST_TZ, UAE_TZ);
 
   const handleSend = (e) => {
     e.preventDefault();
@@ -1675,15 +1725,17 @@ function ActivityRequestModal({
       setErr('End time must be after start time.');
       return;
     }
-    if (s < timeToMinutes(minStart) || en > timeToMinutes(maxEnd)) {
-      setErr(
-        `Please stay inside the free grey window: ${formatTimeDisplay(minStart)} – ${formatTimeDisplay(maxEnd)}.`
-      );
-      return;
+    if (sameIstDay && eventDate === slotStartIst.dateStr) {
+      if (s < timeToMinutes(slotStartIst.timeStr) || en > timeToMinutes(slotEndIst.timeStr)) {
+        setErr(
+          `Please stay inside the free grey window: ${formatTimeDisplay(slotStartIst.timeStr)} – ${formatTimeDisplay(slotEndIst.timeStr)} IST.`
+        );
+        return;
+      }
     }
     onSubmit({
       title: title.trim(),
-      eventDate: date,
+      eventDate,
       startTime,
       endTime,
       message: comments.trim(),
@@ -1723,8 +1775,12 @@ function ActivityRequestModal({
             {err && <div className="login-error">{err}</div>}
             <div className="banner banner-pick" style={{ marginBottom: 14, padding: '8px 12px' }}>
               <span>
-                Available free grey slot on <strong>{formatFullDate(date)}</strong> ({partnerProfile.country} time):{' '}
-                <strong>{formatTimeDisplay(minStart)} – {formatTimeDisplay(maxEnd)}</strong>
+                Free grey slot in <strong>IST</strong>:{' '}
+                <strong>
+                  {sameIstDay
+                    ? `${formatFullDate(slotStartIst.dateStr)}, ${formatTimeDisplay(slotStartIst.timeStr)} – ${formatTimeDisplay(slotEndIst.timeStr)} IST`
+                    : `${formatFullDate(slotStartIst.dateStr)} ${formatTimeDisplay(slotStartIst.timeStr)} – ${formatFullDate(slotEndIst.dateStr)} ${formatTimeDisplay(slotEndIst.timeStr)} IST`}
+                </strong>
               </span>
             </div>
             <div className="field-group">
@@ -1737,17 +1793,48 @@ function ActivityRequestModal({
                 autoFocus
               />
             </div>
+            <div className="field-group">
+              <label className="field-label">Date (IST — India Time)</label>
+              <input
+                type="date"
+                className="input"
+                value={eventDate}
+                onChange={(e) => setEventDate(e.target.value)}
+              />
+            </div>
             <div className="form-grid-2">
               <div className="field-group">
-                <label className="field-label">Start Time</label>
+                <label className="field-label">Start Time (IST)</label>
                 <input type="time" className="input" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
               </div>
               <div className="field-group">
-                <label className="field-label">End Time</label>
+                <label className="field-label">End Time (IST)</label>
                 <input type="time" className="input" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
               </div>
             </div>
-            <div className="field-group">
+            <div
+              style={{
+                fontSize: 12.5,
+                color: '#4c1d95',
+                background: '#f5f3ff',
+                border: '1px solid #ddd6fe',
+                padding: 10,
+                borderRadius: 10,
+                marginBottom: 12,
+                lineHeight: 1.5,
+              }}
+            >
+              <div>
+                <strong>Prachi (IST):</strong> {formatFullDate(eventDate)}, {formatTimeDisplay(startTime)} – {formatTimeDisplay(endTime)}
+              </div>
+              <div>
+                <strong>Shlok (UAE):</strong>{' '}
+                {uaeStartConv.dateStr === uaeEndConv.dateStr
+                  ? `${formatFullDate(uaeStartConv.dateStr)}, ${formatTimeDisplay(uaeStartConv.timeStr)} – ${formatTimeDisplay(uaeEndConv.timeStr)}`
+                  : `${formatFullDate(uaeStartConv.dateStr)} ${formatTimeDisplay(uaeStartConv.timeStr)} – ${formatFullDate(uaeEndConv.dateStr)} ${formatTimeDisplay(uaeEndConv.timeStr)}`}
+              </div>
+            </div>
+            <div className="field-group" style={{ marginBottom: 0 }}>
               <label className="field-label">Comments</label>
               <textarea
                 className="textarea"

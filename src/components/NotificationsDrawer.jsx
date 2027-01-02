@@ -11,7 +11,29 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { USERS } from '../lib/constants';
-import { formatFullDate, formatTimeDisplay, timeToMinutes } from '../lib/timeUtils';
+import {
+  formatFullDate,
+  formatTimeDisplay,
+  timeToMinutes,
+  convertTimeBetweenTimezones,
+} from '../lib/timeUtils';
+
+const IST_TZ = 'Asia/Kolkata';
+const UAE_TZ = 'Asia/Dubai';
+
+function formatIstAndUae(dateStr, startTime, endTime) {
+  if (!dateStr || !startTime || !endTime) return null;
+  const uStart = convertTimeBetweenTimezones(dateStr, startTime, IST_TZ, UAE_TZ);
+  const uEnd = convertTimeBetweenTimezones(dateStr, endTime, IST_TZ, UAE_TZ);
+  const uaeText =
+    uStart.dateStr === uEnd.dateStr
+      ? `${formatTimeDisplay(uStart.timeStr)} – ${formatTimeDisplay(uEnd.timeStr)} UAE${uStart.dateStr !== dateStr ? ` (${formatFullDate(uStart.dateStr)})` : ''}`
+      : `${formatFullDate(uStart.dateStr)} ${formatTimeDisplay(uStart.timeStr)} – ${formatFullDate(uEnd.dateStr)} ${formatTimeDisplay(uEnd.timeStr)} UAE`;
+  return {
+    istText: `${formatTimeDisplay(startTime)} – ${formatTimeDisplay(endTime)} IST`,
+    uaeText,
+  };
+}
 
 export function NotificationsDrawer({
   notifications,
@@ -65,7 +87,13 @@ export function NotificationsDrawer({
           From <strong>{sender}</strong>
           {n.callMode && ` • ${n.callMode.toUpperCase()}`}
           {n.eventDate && ` • ${formatFullDate(n.eventDate)}`}
-          {n.startTime && n.endTime && ` (${formatTimeDisplay(n.startTime)} – ${formatTimeDisplay(n.endTime)})`}
+          {n.startTime && n.endTime && (() => {
+            if (isRequest) {
+              const pair = formatIstAndUae(n.eventDate, n.startTime, n.endTime);
+              return pair ? ` • ${pair.istText} (${pair.uaeText})` : '';
+            }
+            return ` (${formatTimeDisplay(n.startTime)} – ${formatTimeDisplay(n.endTime)})`;
+          })()}
         </div>
 
         {n.message && (
@@ -249,12 +277,21 @@ export function RequestActionModal({
                 <strong>Date:</strong> {formatFullDate(notif.eventDate)}
               </div>
             )}
-            {notif.startTime && notif.endTime && (
-              <div>
-                <strong>Proposed Time:</strong> {formatTimeDisplay(notif.startTime)} –{' '}
-                {formatTimeDisplay(notif.endTime)}
-              </div>
-            )}
+            {notif.startTime && notif.endTime && (() => {
+              const pair = formatIstAndUae(notif.eventDate, notif.startTime, notif.endTime);
+              return (
+                <>
+                  <div>
+                    <strong>Proposed Time (IST — Prachi):</strong> {pair ? pair.istText : `${formatTimeDisplay(notif.startTime)} – ${formatTimeDisplay(notif.endTime)} IST`}
+                  </div>
+                  {pair && (
+                    <div>
+                      <strong>Equivalent Time (UAE — Shlok):</strong> {pair.uaeText}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             {notif.message && (
               <div style={{ marginTop: 4, color: '#334155', fontStyle: 'italic' }}>
                 “{notif.message}”
@@ -264,7 +301,7 @@ export function RequestActionModal({
 
           {mode === 'review' && (
             <p style={{ fontSize: 13, color: '#64748b' }}>
-              Choose how to respond. If you <strong>Accept</strong>, it is automatically added to <strong>both Shlok & Prachi’s</strong> pie charts in each person’s local timezone (any overlap turns <strong>red</strong> as a clash). If you <strong>Reschedule</strong>, {senderName} will receive a notification with Accept / Reschedule / Decline options!
+              Choose how to respond. If you <strong>Accept</strong>, it is automatically added to <strong>Prachi’s pie chart in IST</strong> and to <strong>Shlok’s pie chart in UAE time</strong> (any overlap turns <strong>red</strong> as a clash). If you <strong>Reschedule</strong>, {senderName} will receive a notification with Accept / Reschedule / Decline options!
             </p>
           )}
 
@@ -272,19 +309,37 @@ export function RequestActionModal({
             <form id="resched-req-form" onSubmit={handleConfirmReschedule} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {err && <div className="login-error">{err}</div>}
               <div className="field-group" style={{ marginBottom: 0 }}>
-                <label className="field-label">Propose New Date</label>
+                <label className="field-label">Propose New Date (IST — India Time)</label>
                 <input type="date" className="input" value={newDate} onChange={(e) => setNewDate(e.target.value)} required />
               </div>
               <div className="form-grid-2">
                 <div className="field-group" style={{ marginBottom: 0 }}>
-                  <label className="field-label">From Time</label>
+                  <label className="field-label">From Time (IST)</label>
                   <input type="time" className="input" value={newStart} onChange={(e) => setNewStart(e.target.value)} required />
                 </div>
                 <div className="field-group" style={{ marginBottom: 0 }}>
-                  <label className="field-label">To Time</label>
+                  <label className="field-label">To Time (IST)</label>
                   <input type="time" className="input" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} required />
                 </div>
               </div>
+              {(() => {
+                const pair = formatIstAndUae(newDate, newStart, newEnd);
+                return pair ? (
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      color: '#1e3a8a',
+                      background: '#eff6ff',
+                      border: '1px solid #bfdbfe',
+                      borderRadius: 10,
+                      padding: 9,
+                    }}
+                  >
+                    <strong>Prachi (IST):</strong> {pair.istText} &nbsp;•&nbsp;{' '}
+                    <strong>Shlok (UAE):</strong> {pair.uaeText}
+                  </div>
+                ) : null;
+              })()}
               <div className="field-group" style={{ marginBottom: 0 }}>
                 <label className="field-label">Note / Reason (Optional)</label>
                 <textarea
