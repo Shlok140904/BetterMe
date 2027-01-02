@@ -32,6 +32,7 @@ export function createInitialData() {
     notifications: [],
     financeEntries: [],
     splitDays: [],
+    todos: [],
   };
 }
 
@@ -115,6 +116,7 @@ export async function loadLocalData() {
     notifications: Array.isArray(loaded.notifications) ? loaded.notifications : [],
     financeEntries: Array.isArray(loaded.financeEntries) ? loaded.financeEntries : [],
     splitDays: Array.isArray(loaded.splitDays) ? loaded.splitDays : [],
+    todos: Array.isArray(loaded.todos) ? loaded.todos : [],
   };
 }
 
@@ -313,19 +315,49 @@ export function mapSplitDayFromDb(row) {
   };
 }
 
+export function mapTodoToDb(td) {
+  return {
+    id: td.id,
+    owner_id: td.ownerId,
+    title: td.title,
+    todo_date: td.date,
+    completed: Boolean(td.completed),
+    completed_at: td.completedAt || null,
+    created_at: td.createdAt || new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export function mapTodoFromDb(row) {
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    title: row.title,
+    date: row.todo_date,
+    completed: Boolean(row.completed),
+    completedAt: row.completed_at || null,
+    createdAt: row.created_at,
+  };
+}
+
 export async function fetchAllFromSupabase(client) {
-  const [profilesRes, tasksRes, thoughtsRes, notifsRes, finRes, splitRes] = await Promise.all([
+  const [profilesRes, tasksRes, thoughtsRes, notifsRes, finRes, splitRes, todosRes] = await Promise.all([
     client.from('profiles').select('*'),
     client.from('tasks').select('*'),
     client.from('thoughts').select('*'),
     client.from('notifications').select('*').order('created_at', { ascending: false }),
     client.from('finance_entries').select('*').order('entry_date', { ascending: false }),
     client.from('split_days').select('*').order('plan_date', { ascending: false }),
+    client.from('todos').select('*').order('created_at', { ascending: true }),
   ]);
 
   const firstErr =
     profilesRes.error || tasksRes.error || thoughtsRes.error || notifsRes.error || finRes.error || splitRes.error;
   if (firstErr) throw firstErr;
+
+  if (todosRes.error) {
+    console.warn('todos table not found yet (run supabase/add_todos_table.sql):', todosRes.error.message);
+  }
 
   const base = createInitialData();
   for (const row of profilesRes.data || []) {
@@ -338,6 +370,7 @@ export async function fetchAllFromSupabase(client) {
   base.notifications = (notifsRes.data || []).map(mapNotifFromDb);
   base.financeEntries = (finRes.data || []).map(mapFinanceFromDb);
   base.splitDays = (splitRes.data || []).map(mapSplitDayFromDb);
+  base.todos = todosRes.error ? [] : (todosRes.data || []).map(mapTodoFromDb);
   return base;
 }
 
@@ -350,4 +383,8 @@ export async function pushAllLocalToSupabase(client, data) {
   if (data.notifications?.length) await client.from('notifications').upsert(data.notifications.map(mapNotifToDb));
   if (data.financeEntries?.length) await client.from('finance_entries').upsert(data.financeEntries.map(mapFinanceToDb));
   if (data.splitDays?.length) await client.from('split_days').upsert(data.splitDays.map(mapSplitDayToDb));
+  if (data.todos?.length) {
+    const res = await client.from('todos').upsert(data.todos.map(mapTodoToDb));
+    if (res.error) console.warn('Could not push todos yet:', res.error.message);
+  }
 }
