@@ -9,9 +9,11 @@ import {
   Siren,
   AlertTriangle,
   CheckCircle2,
+  ListChecks,
 } from 'lucide-react';
 import LoginPage from './components/LoginPage';
 import PersonTab from './components/PersonTab';
+import ToDoTab from './components/ToDoTab';
 import ProgressTab from './components/ProgressTab';
 import FinanceTab from './components/FinanceTab';
 import { NotificationsDrawer, RequestActionModal } from './components/NotificationsDrawer';
@@ -29,6 +31,7 @@ import {
   mapSplitDayToDb,
   mapTaskToDb,
   mapThoughtToDb,
+  mapTodoToDb,
   pushAllLocalToSupabase,
   saveLocalData,
   saveSupabaseConfig,
@@ -137,6 +140,7 @@ export default function App() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, refresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_entries' }, refresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'split_days' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'todos' }, refresh)
       .subscribe();
 
     return () => {
@@ -288,6 +292,52 @@ export default function App() {
       return { ...prev, tasks: nextTasks };
     });
     toast('Task rescheduled! Cleared from overdue alerts.', 'success');
+  };
+
+  // ==================== TO DO LIST ====================
+  const handleAddTodo = (ownerId, date, title) => {
+    const newTodo = {
+      id: generateId('todo'),
+      ownerId,
+      date,
+      title,
+      completed: false,
+      completedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    setData((prev) => ({
+      ...prev,
+      todos: [...(prev.todos || []), newTodo],
+    }));
+    syncUpsert('todos', mapTodoToDb(newTodo));
+    toast('To-do added!', 'success');
+  };
+
+  const handleToggleTodo = (todoId) => {
+    setData((prev) => {
+      let updated = null;
+      const next = (prev.todos || []).map((td) => {
+        if (td.id !== todoId) return td;
+        const done = !td.completed;
+        updated = {
+          ...td,
+          completed: done,
+          completedAt: done ? new Date().toISOString() : null,
+        };
+        return updated;
+      });
+      if (updated) syncUpsert('todos', mapTodoToDb(updated));
+      return { ...prev, todos: next };
+    });
+  };
+
+  const handleDeleteTodo = (todoId) => {
+    setData((prev) => ({
+      ...prev,
+      todos: (prev.todos || []).filter((td) => td.id !== todoId),
+    }));
+    syncDelete('todos', todoId);
+    toast('To-do removed.');
   };
 
   // ==================== THOUGHTS ====================
@@ -786,6 +836,13 @@ export default function App() {
   const unreadSos = unreadNotifs.filter((n) => n.type === 'sos');
   const unreadNonSos = unreadNotifs.filter((n) => n.type !== 'sos');
   const myTodayStr = getNowInTimezone(data.profiles[currentUserId].timezone, nowDate).dateStr;
+  const shlokTodayStr = getNowInTimezone(data.profiles.shlok.timezone, nowDate).dateStr;
+  const prachiTodayStr = getNowInTimezone(data.profiles.prachi.timezone, nowDate).dateStr;
+  const hasOverdueTodos = (data.todos || []).some((td) => {
+    if (td.completed) return false;
+    const ownerToday = td.ownerId === 'prachi' ? prachiTodayStr : shlokTodayStr;
+    return td.date < ownerToday;
+  });
 
   return (
     <div className="app-shell">
@@ -816,6 +873,17 @@ export default function App() {
             <span className={`nav-tab-badge ${currentUserId === 'shlok' ? 'mine' : ''}`}>
               {currentUserId === 'shlok' ? 'You' : 'View'}
             </span>
+          </button>
+
+          <button
+            className={`nav-tab ${activeTab === 'todos' ? 'active' : ''}`}
+            onClick={() => setActiveTab('todos')}
+          >
+            <ListChecks size={15} />
+            <span>To Do List</span>
+            {hasOverdueTodos && (
+              <AlertTriangle size={13} color="#dc2626" title="Pending to-dos from past days" />
+            )}
           </button>
 
           <button
@@ -958,6 +1026,18 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'todos' && (
+          <ToDoTab
+            currentUserId={currentUserId}
+            profiles={data.profiles}
+            todos={data.todos || []}
+            nowDate={nowDate}
+            onAddTodo={handleAddTodo}
+            onToggleTodo={handleToggleTodo}
+            onDeleteTodo={handleDeleteTodo}
+          />
+        )}
+
         {activeTab === 'progress' && (
           <ProgressTab
             tasks={data.tasks}
@@ -1036,6 +1116,13 @@ export default function App() {
         >
           <User size={19} />
           <span>Shlok</span>
+        </button>
+        <button
+          className={`mobile-nav-btn ${activeTab === 'todos' ? 'active' : ''}`}
+          onClick={() => setActiveTab('todos')}
+        >
+          <ListChecks size={19} />
+          <span>To Do</span>
         </button>
         <button
           className={`mobile-nav-btn ${activeTab === 'progress' ? 'active' : ''}`}
