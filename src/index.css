@@ -1137,6 +1137,15 @@ button {
   box-shadow: var(--shadow-lg);
   overflow: hidden;
   animation: popIn 0.16s ease;
+  max-height: 92vh;
+  max-height: 92dvh;
+}
+.modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 .modal-lg {
   max-width: 760px;
@@ -1170,10 +1179,17 @@ button {
 .modal-body {
   padding: 18px 22px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   flex: 1;
+  min-height: 0;
+}
+
+.modal-header {
+  flex-shrink: 0;
 }
 
 .modal-footer {
+  flex-shrink: 0;
   padding: 14px 22px;
   border-top: 1px solid var(--border);
   display: flex;
@@ -1508,14 +1524,16 @@ button {
     font-size: 16px;
   }
 
-  /* Mobile-friendly modals & full-width sheets */
+  /* Mobile-friendly modals & full-width sheets (safe for iPhone Safari & keyboard) */
   .modal-backdrop {
     padding: 8px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
     align-items: flex-end;
   }
   .modal, .modal-lg, .modal-xl {
     max-width: 100%;
-    max-height: 92vh;
+    max-height: 86vh;
+    max-height: 86dvh;
     border-radius: 18px 18px 12px 12px;
   }
   .modal-header {
@@ -1526,7 +1544,7 @@ button {
     padding: 12px 14px;
   }
   .modal-footer {
-    padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+    padding: 10px 14px max(14px, env(safe-area-inset-bottom));
     flex-wrap: wrap;
   }
 

@@ -348,8 +348,9 @@ export default function App() {
       startTime: startTime || null,
       endTime: endTime || null,
       requiresAction: true,
+      metadata: { timeZone: 'Asia/Kolkata' },
     });
-    toast(`Call request sent to ${USERS[recipientId].shortName}!`, 'success');
+    toast(`Call request sent to ${USERS[recipientId].shortName} (IST)!`, 'success');
   };
 
   const handleSendActivityRequest = ({ title, eventDate, startTime, endTime, message }) => {
@@ -364,9 +365,9 @@ export default function App() {
       startTime,
       endTime,
       requiresAction: true,
-      metadata: { activityTitle: title },
+      metadata: { activityTitle: title, timeZone: 'Asia/Kolkata' },
     });
-    toast(`Activity request sent to ${USERS[recipientId].shortName}!`, 'success');
+    toast(`Activity request sent to ${USERS[recipientId].shortName} (IST)!`, 'success');
   };
 
   const handleSendSos = (message) => {
@@ -398,120 +399,109 @@ export default function App() {
   const handleAcceptRequest = (notif) => {
     const recipientId = notif.recipientId;
     const senderId = notif.senderId;
-    const recipientTz = dataRef.current.profiles[recipientId].timezone;
-    const senderTz = dataRef.current.profiles[senderId].timezone;
-    const recipientNow = getNowInTimezone(recipientTz, new Date());
 
-    // Determine date/time to insert into recipient's schedule (in recipient's local timezone)
-    let taskDate = notif.eventDate || recipientNow.dateStr;
-    let taskStart = notif.startTime;
-    let taskEnd = notif.endTime;
+    // All Call & Activity requests use IST (Asia/Kolkata) as the single source of truth!
+    // Prachi's chart gets IST directly; Shlok's chart gets the exact equivalent UAE time.
+    const IST_TZ = 'Asia/Kolkata';
+    const prachiTz = dataRef.current.profiles.prachi?.timezone || IST_TZ;
+    const shlokTz = dataRef.current.profiles.shlok?.timezone || 'Asia/Dubai';
+    const istNow = getNowInTimezone(IST_TZ, new Date());
 
-    if (!taskStart || !taskEnd) {
-      // Urgent / Anytime call request -> schedule a 30-min block starting now (or nearest minute)
-      const startMin = Math.min(1410, Math.floor(recipientNow.minutesOfDay));
+    let istDate = notif.eventDate || istNow.dateStr;
+    let istStart = notif.startTime;
+    let istEnd = notif.endTime;
+
+    if (!istStart || !istEnd) {
+      // Urgent / Anytime call request -> schedule a 30-min block starting now in IST
+      const startMin = Math.min(1410, Math.floor(istNow.minutesOfDay));
       const endMin = Math.min(1439, startMin + 30);
-      taskStart = minutesToTime(startMin);
-      taskEnd = minutesToTime(endMin);
+      istStart = minutesToTime(startMin);
+      istEnd = minutesToTime(endMin);
     }
 
     const isCall = notif.type === 'call_request';
-    const recipientTitle = isCall
-      ? `Call with ${USERS[senderId].shortName}`
-      : notif.metadata?.activityTitle || notif.title.replace(/^Activity Request:\s*/i, '');
-    const senderTitle = isCall
-      ? `Call with ${USERS[recipientId].shortName}`
-      : recipientTitle;
+    const activityName =
+      notif.metadata?.activityTitle ||
+      notif.title.replace(/^(Rescheduled:\s*)?Activity Request:\s*/i, '');
+    const prachiTitle = isCall ? 'Call with Shlok' : activityName;
+    const shlokTitle = isCall ? 'Call with Prachi' : activityName;
 
-    const recipientTask = {
-      id: generateId('task'),
-      ownerId: recipientId,
-      title: recipientTitle,
-      date: taskDate,
-      startTime: taskStart,
-      endTime: taskEnd,
-      notes: notif.message || `Accepted from ${USERS[senderId].name}`,
-      category: isCall ? 'call' : 'activity',
-      completed: false,
-      completedAt: null,
-      rescheduleCount: 0,
-      linkedRequestId: notif.requestId,
-    };
+    // Helper to build 1 (or 2 if crossing midnight) tasks in a target timezone from an IST slot
+    const buildTasksForUser = (userId, targetTz, title, notes) => {
+      const startConv =
+        targetTz === IST_TZ
+          ? { dateStr: istDate, timeStr: istStart }
+          : convertTimeBetweenTimezones(istDate, istStart, IST_TZ, targetTz);
+      const endConv =
+        targetTz === IST_TZ
+          ? { dateStr: istDate, timeStr: istEnd }
+          : convertTimeBetweenTimezones(istDate, istEnd, IST_TZ, targetTz);
 
-    // Convert the exact same moment into the SENDER'S local timezone so it appears on BOTH pie charts!
-    const senderStartConv = convertTimeBetweenTimezones(taskDate, taskStart, recipientTz, senderTz);
-    const senderEndConv = convertTimeBetweenTimezones(taskDate, taskEnd, recipientTz, senderTz);
-
-    const senderTasksToAdd = [];
-    if (senderStartConv.dateStr === senderEndConv.dateStr) {
-      senderTasksToAdd.push({
-        id: generateId('task'),
-        ownerId: senderId,
-        title: senderTitle,
-        date: senderStartConv.dateStr,
-        startTime: senderStartConv.timeStr,
-        endTime: senderEndConv.timeStr,
-        notes: notif.message || `Accepted by ${USERS[recipientId].name}`,
+      const base = {
+        ownerId: userId,
+        title,
+        notes,
         category: isCall ? 'call' : 'activity',
         completed: false,
         completedAt: null,
         rescheduleCount: 0,
         linkedRequestId: notif.requestId,
-      });
-    } else {
-      // Cross-midnight rollover on sender's clock: split cleanly into 2 wedges
-      if (senderStartConv.timeStr !== '23:59') {
-        senderTasksToAdd.push({
+      };
+
+      const created = [];
+      if (startConv.dateStr === endConv.dateStr) {
+        created.push({
+          ...base,
           id: generateId('task'),
-          ownerId: senderId,
-          title: senderTitle,
-          date: senderStartConv.dateStr,
-          startTime: senderStartConv.timeStr,
-          endTime: '23:59',
-          notes: notif.message || `Accepted by ${USERS[recipientId].name}`,
-          category: isCall ? 'call' : 'activity',
-          completed: false,
-          completedAt: null,
-          rescheduleCount: 0,
-          linkedRequestId: notif.requestId,
+          date: startConv.dateStr,
+          startTime: startConv.timeStr,
+          endTime: endConv.timeStr,
         });
+      } else {
+        // Cross-midnight rollover: split cleanly into 2 pie-chart wedges
+        if (startConv.timeStr !== '23:59') {
+          created.push({
+            ...base,
+            id: generateId('task'),
+            date: startConv.dateStr,
+            startTime: startConv.timeStr,
+            endTime: '23:59',
+          });
+        }
+        if (endConv.timeStr !== '00:00') {
+          created.push({
+            ...base,
+            id: generateId('task'),
+            date: endConv.dateStr,
+            startTime: '00:00',
+            endTime: endConv.timeStr,
+          });
+        }
       }
-      if (senderEndConv.timeStr !== '00:00') {
-        senderTasksToAdd.push({
-          id: generateId('task'),
-          ownerId: senderId,
-          title: senderTitle,
-          date: senderEndConv.dateStr,
-          startTime: '00:00',
-          endTime: senderEndConv.timeStr,
-          notes: notif.message || `Accepted by ${USERS[recipientId].name}`,
-          category: isCall ? 'call' : 'activity',
-          completed: false,
-          completedAt: null,
-          rescheduleCount: 0,
-          linkedRequestId: notif.requestId,
-        });
+      return { tasks: created, startConv, endConv };
+    };
+
+    const noteText =
+      notif.message || `Accepted by ${USERS[recipientId].name} (${formatTimeDisplay(istStart)} – ${formatTimeDisplay(istEnd)} IST)`;
+
+    const prachiBuilt = buildTasksForUser('prachi', prachiTz, prachiTitle, noteText);
+    const shlokBuilt = buildTasksForUser('shlok', shlokTz, shlokTitle, noteText);
+    const newTasks = [...prachiBuilt.tasks, ...shlokBuilt.tasks];
+
+    // Check clashes on BOTH Prachi's and Shlok's calendars
+    const checkUserClash = (userId, builtTasks) => {
+      for (const bt of builtTasks) {
+        const existing = dataRef.current.tasks.filter(
+          (t) => t.ownerId === userId && t.date === bt.date
+        );
+        const { clashIds } = detectClashes([...existing, bt]);
+        if (clashIds.has(bt.id)) return true;
       }
-    }
+      return false;
+    };
 
-    const newTasks = [recipientTask, ...senderTasksToAdd];
-
-    // Check clashes on recipient's calendar
-    const recipientDayTasks = dataRef.current.tasks.filter(
-      (t) => t.ownerId === recipientId && t.date === taskDate
-    );
-    const { clashIds: recipientClashes } = detectClashes([...recipientDayTasks, recipientTask]);
-    const hasRecipientClash = recipientClashes.has(recipientTask.id);
-
-    // Check clashes on sender's calendar
-    let hasSenderClash = false;
-    for (const st of senderTasksToAdd) {
-      const senderDayTasks = dataRef.current.tasks.filter(
-        (t) => t.ownerId === senderId && t.date === st.date
-      );
-      const { clashIds: senderClashes } = detectClashes([...senderDayTasks, st]);
-      if (senderClashes.has(st.id)) hasSenderClash = true;
-    }
+    const hasPrachiClash = checkUserClash('prachi', prachiBuilt.tasks);
+    const hasShlokClash = checkUserClash('shlok', shlokBuilt.tasks);
 
     setData((prev) => {
       const nextTasks = [...prev.tasks, ...newTasks];
@@ -528,10 +518,18 @@ export default function App() {
       return { ...prev, tasks: nextTasks, notifications: nextNotifs };
     });
 
-    const senderTimeSummary =
-      senderStartConv.dateStr === senderEndConv.dateStr
-        ? `${formatFullDate(senderStartConv.dateStr)} (${formatTimeDisplay(senderStartConv.timeStr)} – ${formatTimeDisplay(senderEndConv.timeStr)})`
-        : `${formatFullDate(senderStartConv.dateStr)} ${formatTimeDisplay(senderStartConv.timeStr)} – ${formatFullDate(senderEndConv.dateStr)} ${formatTimeDisplay(senderEndConv.timeStr)}`;
+    const formatSummary = (s, e, tzLabel) =>
+      s.dateStr === e.dateStr
+        ? `${formatFullDate(s.dateStr)} (${formatTimeDisplay(s.timeStr)} – ${formatTimeDisplay(e.timeStr)} ${tzLabel})`
+        : `${formatFullDate(s.dateStr)} ${formatTimeDisplay(s.timeStr)} – ${formatFullDate(e.dateStr)} ${formatTimeDisplay(e.timeStr)} ${tzLabel}`;
+
+    const istSummary = formatSummary(prachiBuilt.startConv, prachiBuilt.endConv, 'IST');
+    const uaeSummary = formatSummary(shlokBuilt.startConv, shlokBuilt.endConv, 'UAE');
+    const senderBuilt = senderId === 'prachi' ? prachiBuilt : shlokBuilt;
+    const senderHasClash = senderId === 'prachi' ? hasPrachiClash : hasShlokClash;
+    const recipientHasClash = recipientId === 'prachi' ? hasPrachiClash : hasShlokClash;
+    const senderTitle = senderId === 'prachi' ? prachiTitle : shlokTitle;
+    const recipientTitle = recipientId === 'prachi' ? prachiTitle : shlokTitle;
 
     // Notify sender that request was accepted (stays until acknowledged!)
     pushNotification({
@@ -540,47 +538,49 @@ export default function App() {
       senderId: recipientId,
       recipientId: senderId,
       title: `Accepted: ${senderTitle}`,
-      message: `${USERS[recipientId].shortName} accepted your request! Added to both schedules — your local time: ${senderTimeSummary}.${hasSenderClash ? ' Warning: This clashes with an existing task on your pie chart (marked in RED).' : ''}${hasRecipientClash ? ` Note: ${USERS[recipientId].shortName} has a clash on their chart.` : ''}`,
-      eventDate: senderStartConv.dateStr,
-      startTime: senderStartConv.timeStr,
-      endTime: senderEndConv.timeStr,
+      message: `${USERS[recipientId].shortName} accepted! Added to both pie charts — Prachi: ${istSummary} • Shlok: ${uaeSummary}.${senderHasClash ? ' Warning: Clash detected on your pie chart (marked in RED).' : ''}${recipientHasClash ? ` Note: ${USERS[recipientId].shortName} has a clash on their chart.` : ''}`,
+      eventDate: senderBuilt.startConv.dateStr,
+      startTime: senderBuilt.startConv.timeStr,
+      endTime: senderBuilt.endConv.timeStr,
       status: 'accepted',
       requiresAction: false,
+      metadata: { timeZone: senderId === 'prachi' ? prachiTz : shlokTz },
     });
 
-    // If clash detected on sender's chart, also send clash alert to sender
-    if (hasSenderClash) {
+    // Clash alerts for whichever user(s) have overlaps
+    if (hasPrachiClash) {
       pushNotification({
         requestId: notif.requestId,
         type: 'clash_alert',
         senderId: recipientId,
-        recipientId: senderId,
-        title: `Schedule Clash: ${senderTitle}`,
-        message: `“${senderTitle}” (${senderTimeSummary}) clashes with an existing task on your chart. Open your tab to edit the red section!`,
-        eventDate: senderStartConv.dateStr,
-        startTime: senderStartConv.timeStr,
-        endTime: senderEndConv.timeStr,
+        recipientId: 'prachi',
+        title: `Schedule Clash: ${prachiTitle}`,
+        message: `“${prachiTitle}” (${istSummary}) clashes with an existing task on your chart. Open your tab to edit the red section!`,
+        eventDate: prachiBuilt.startConv.dateStr,
+        startTime: prachiBuilt.startConv.timeStr,
+        endTime: prachiBuilt.endConv.timeStr,
+        requiresAction: false,
+      });
+    }
+    if (hasShlokClash) {
+      pushNotification({
+        requestId: notif.requestId,
+        type: 'clash_alert',
+        senderId: recipientId,
+        recipientId: 'shlok',
+        title: `Schedule Clash: ${shlokTitle}`,
+        message: `“${shlokTitle}” (${uaeSummary}) clashes with an existing task on your chart. Open your tab to edit the red section!`,
+        eventDate: shlokBuilt.startConv.dateStr,
+        startTime: shlokBuilt.startConv.timeStr,
+        endTime: shlokBuilt.endConv.timeStr,
         requiresAction: false,
       });
     }
 
-    // If clash detected on recipient's chart, alert recipient clearly so they can adjust timings
-    if (hasRecipientClash) {
-      pushNotification({
-        requestId: notif.requestId,
-        type: 'clash_alert',
-        senderId: recipientId,
-        recipientId,
-        title: `Schedule Clash: ${recipientTitle}`,
-        message: `“${recipientTitle}” (${formatTimeDisplay(taskStart)} – ${formatTimeDisplay(taskEnd)}) clashes with an existing task on ${formatFullDate(taskDate)}. Open your tab to edit the red section!`,
-        eventDate: taskDate,
-        startTime: taskStart,
-        endTime: taskEnd,
-        requiresAction: false,
-      });
-      toast('Accepted & added to both charts! Clash marked in RED on your chart.', 'error');
+    if (recipientHasClash) {
+      toast(`Accepted & added to both charts! Clash marked in RED for ${recipientTitle}.`, 'error');
     } else {
-      toast('Accepted and added to both Shlok & Prachi’s pie charts!', 'success');
+      toast('Accepted! Marked in IST for Prachi & UAE time for Shlok.', 'success');
     }
 
     setReviewNotif(null);
@@ -596,18 +596,18 @@ export default function App() {
       senderId: notif.recipientId,
       recipientId: notif.senderId,
       title: `Rescheduled: ${notif.title.replace(/^Rescheduled:\s*/i, '')}`,
-      message: message || `${USERS[notif.recipientId].shortName} proposed a new time.`,
-      callMode: notif.callMode === 'scheduled' ? 'scheduled' : 'scheduled',
+      message: message || `${USERS[notif.recipientId].shortName} proposed a new time (IST).`,
+      callMode: 'scheduled',
       eventDate,
       startTime,
       endTime,
       status: 'pending',
       requiresAction: true,
-      metadata: notif.metadata || {},
+      metadata: { ...(notif.metadata || {}), timeZone: 'Asia/Kolkata' },
     });
 
     setReviewNotif(null);
-    toast(`Reschedule proposal sent back to ${USERS[notif.senderId].shortName}!`, 'success');
+    toast(`Reschedule proposal sent back to ${USERS[notif.senderId].shortName} (IST)!`, 'success');
   };
 
   const handleDeclineRequest = (notif, reason) => {
