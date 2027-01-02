@@ -1554,6 +1554,25 @@ function CallRequestModal({
           <button className="btn btn-ghost btn-sm" onClick={onClose}><X size={17} /></button>
         </div>
         <form onSubmit={handleSend}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '10px 16px',
+              background: '#eff6ff',
+              borderBottom: '1px solid #bfdbfe',
+              flexShrink: 0,
+            }}
+          >
+            <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm">
+              <PhoneCall size={14} /> Send Call Request
+            </button>
+          </div>
           <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="form-grid-3">
               {[
@@ -1681,6 +1700,25 @@ function ActivityRequestModal({
           <button className="btn btn-ghost btn-sm" onClick={onClose}><X size={17} /></button>
         </div>
         <form onSubmit={handleSend}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '10px 16px',
+              background: '#f5f3ff',
+              borderBottom: '1px solid #ddd6fe',
+              flexShrink: 0,
+            }}
+          >
+            <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-purple btn-sm">
+              <CalendarPlus size={14} /> Send Activity Request
+            </button>
+          </div>
           <div className="modal-body">
             {err && <div className="login-error">{err}</div>}
             <div className="banner banner-pick" style={{ marginBottom: 14, padding: '8px 12px' }}>
